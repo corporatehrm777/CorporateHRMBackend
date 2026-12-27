@@ -1,0 +1,1 @@
+-- Version reserved for migration parity. Public self-signup is not part of SRS v0.2.

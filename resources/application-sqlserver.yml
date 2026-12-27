@@ -1,0 +1,15 @@
+# Production profile (Microsoft SQL Server). Every credential is supplied by the environment;
+# nothing secret is stored in this file.
+spring:
+  datasource:
+    url: ${HRM_DB_URL}            # e.g. jdbc:sqlserver://db:1433;databaseName=HrmSaaSDb;encrypt=true;trustServerCertificate=false
+    username: ${HRM_DB_USERNAME}
+    password: ${HRM_DB_PASSWORD}
+    driver-class-name: com.microsoft.sqlserver.jdbc.SQLServerDriver
+    hikari:
+      maximum-pool-size: ${HRM_DB_POOL_SIZE:20}
+  jpa:
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.SQLServerDialect
+        use_nationalized_character_data: true   # nvarchar columns, matching db/migration/sqlserver

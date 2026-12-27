@@ -1,0 +1,26 @@
+# Local development: file-based H2 (MSSQL mode) and Swagger UI. Secrets are environment-only.
+spring:
+  datasource:
+    url: jdbc:h2:file:./App_Data/hrm_dev_v3;MODE=MSSQLServer;DB_CLOSE_DELAY=-1;IGNORECASE=TRUE
+    driver-class-name: org.h2.Driver
+    username: sa
+    password: ""
+
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true
+
+hrm:
+  jwt:
+    signing-key: ${HRM_JWT_SIGNING_KEY}
+  crypto:
+    credential-secret: ${HRM_CREDENTIAL_SECRET}
+  cors:
+    allowed-origins: http://localhost:3000,http://127.0.0.1:3000
+  notifications:
+    email:
+      app-base-url: http://127.0.0.1:3000
+  biometrics:
+    allow-insecure-targets: true

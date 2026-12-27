@@ -1,0 +1,9 @@
+Hello {{recipientName}},
+
+{{title}}
+
+{{message}}
+
+Open HRM: {{appUrl}}
+
+{{companyName}} - you receive this email because your company enabled {{eventType}} notifications.

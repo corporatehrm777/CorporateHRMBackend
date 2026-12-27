@@ -1,0 +1,56 @@
+# HRM API on a VPS shared with other projects: capped at 2 GB, holding only what it uses below that.
+#
+#   docker compose up -d --build     (from this folder)
+#   docker stats hrm-api             (live memory use against the 2 GB limit)
+#
+# Settings and secrets live in /etc/hrm/hrm-api.env (owner root, mode 0600), never in this file.
+# Values set under `environment` below win over that file: they belong to the container setup.
+
+# The API's private network. The web container and nginx (through the host gateway) reach the API
+# from here, so this is also the range allowed to send X-Forwarded-For for per-client rate limits.
+x-hrm-subnet: &hrm-subnet 172.30.0.0/24
+
+services:
+  hrm-api:
+    build: .
+    image: hrm-api
+    container_name: hrm-api
+    restart: unless-stopped
+    env_file: /etc/hrm/hrm-api.env
+    environment:
+      # Heap starts at 500 MB and grows to 1.5 GB under load. G1 runs a collection after 60 s without
+      # one and hands unused heap back to the host, so an idle API falls back towards 500 MB.
+      # The other ~500 MB of the limit covers class metadata, compiled code, threads and GC bookkeeping;
+      # the metaspace cap keeps that share bounded.
+      JAVA_TOOL_OPTIONS: >-
+        -Xms500m -Xmx1536m
+        -XX:+UseG1GC -XX:G1PeriodicGCInterval=60000
+        -XX:MaxMetaspaceSize=256m
+      HRM_BIND_ADDRESS: 0.0.0.0
+      HRM_PORT: 5055
+      HRM_DOCUMENTS_ROOT: /var/lib/hrm/documents
+      HRM_TRUSTED_PROXIES: *hrm-subnet
+    # Hard cap. Docker sets nothing aside up front; memory use rises and falls with the JVM's.
+    mem_limit: 2g
+    # Same value as mem_limit: no swap on top of the 2 GB. If the JVM ever needs more, the kernel stops
+    # it and Docker restarts it, instead of swapping and slowing the other projects on this VPS.
+    memswap_limit: 2g
+    # Host loopback only; nginx on the host is the public entry point.
+    ports:
+      - "127.0.0.1:5055:5055"
+    volumes:
+      - hrm-documents:/var/lib/hrm/documents
+    networks:
+      - hrm
+
+networks:
+  hrm:
+    name: hrm
+    ipam:
+      config:
+        - subnet: *hrm-subnet
+
+volumes:
+  # Fixed name, so the uploaded documents survive renaming or moving this folder.
+  hrm-documents:
+    name: hrm-documents

@@ -1,0 +1,263 @@
+# Common settings. Production-safe by default: the production database is PostgreSQL (PND-014), so a
+# packaged jar without an explicit profile runs the "postgresql" profile; secrets come from environment
+# variables (startup fails fast if they are missing); no demo data is compiled into the application.
+# `mvn spring-boot:run` selects the "dev" profile through the spring-boot.run.profiles property in
+# pom.xml; a packaged jar never falls back to dev.
+server:
+  port: ${HRM_PORT:5055}
+  # Loopback by default. Inside a container whose port is not published beyond 127.0.0.1,
+  # set HRM_BIND_ADDRESS=0.0.0.0 so the reverse proxy on the container network can reach it.
+  address: ${HRM_BIND_ADDRESS:127.0.0.1}
+  shutdown: graceful
+  error:
+    include-message: never
+    include-stacktrace: never
+
+spring:
+  application:
+    name: hrm-api
+  profiles:
+    default: postgresql
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate          # schema is owned by Flyway migrations
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+          batch_size: 50
+        order_inserts: true
+        order_updates: true
+  flyway:
+    enabled: true
+    locations: classpath:db/migration/{vendor}
+  servlet:
+    multipart:
+      max-file-size: 12MB
+      max-request-size: 15MB
+
+springdoc:
+  # API docs are anonymous (SecurityConfig.PUBLIC_ENDPOINTS), so they are published only in the dev profile.
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
+    path: /swagger
+
+management:
+  metrics:
+    web:
+      server:
+        # Keep one bounded metric series per versioned route; this API currently has >100 templates.
+        max-uri-tags: ${HRM_METRICS_MAX_URI_TAGS:300}
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never
+
+hrm:
+  jwt:
+    issuer: HRM.Platform
+    audience: HRM.WebApp
+    signing-key: ${HRM_JWT_SIGNING_KEY}
+    access-token-minutes: 60
+    refresh-token-days: 14
+    max-token-length: 8192
+  crypto:
+    credential-secret: ${HRM_CREDENTIAL_SECRET}
+  cors:
+    allowed-origins: ${HRM_CORS_ALLOWED_ORIGINS}
+  biometrics:
+    enable-scheduled-sync: true
+    # Scheduler tick; every API configuration's own sync interval decides whether it is due.
+    sync-interval: PT1M
+    connect-timeout: PT5S
+    read-timeout: PT20S
+    allowed-hosts: []
+    allow-insecure-targets: false
+    device-signature-tolerance: PT5M
+    max-push-bytes: 1048576
+    future-punch-tolerance: PT10M
+  storage:
+    documents-root: ${HRM_DOCUMENTS_ROOT:./App_Data/documents}
+    max-document-bytes: 10485760
+    allowed-content-types:
+      - application/pdf
+      - image/png
+      - image/jpeg
+      - image/webp
+      - text/plain
+      - application/msword
+      - application/vnd.openxmlformats-officedocument.wordprocessingml.document
+      - application/vnd.ms-excel
+      - application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
+  # Initial platform policies. They are copied once into platform_settings and are then managed by
+  # the Super Admin (GET/PUT /api/v1/platform/settings).
+  security:
+    max-failed-logins: 5
+    lockout-duration: PT15M
+    # PND-011 (approved): at least one uppercase, one lowercase, one digit and one special character.
+    # V9 applies the same rules to platform_settings rows seeded before the decision.
+    password:
+      min-length: 8
+      max-length: 128
+      require-uppercase: true
+      require-lowercase: true
+      require-digit: true
+      require-special: true
+    public-rate-limits:
+      window: PT1M
+      # Sign-in attempts per client address per window. 15, not 10: staff in one office share an address.
+      # A single account still locks after max-failed-logins wrong passwords.
+      login-requests: 15
+      refresh-requests: 30
+      device-push-requests: 120
+      max-tracked-clients: 10000
+    # Signed-in users: overall budget per window plus a smaller budget for expensive endpoints.
+    user-rate-limits:
+      window: PT1M
+      requests: 600
+      expensive-requests: 20
+      expensive-path-prefixes:
+        - /api/v1/assistant/
+        - /api/v1/reports/export
+        - /api/v1/payroll/runs/
+      max-tracked-users: 50000
+    # Only these peers may supply X-Forwarded-For (the Next.js BFF runs on loopback by default).
+    trusted-proxies: ${HRM_TRUSTED_PROXIES:127.0.0.1,::1}
+  limits:
+    max-processing-days: 62
+    max-sync-days: 31
+    max-report-range-days: 366
+    auto-recalculation-days: 31
+    default-query-range-days: 30
+    concurrency-retry-attempts: 3
+    default-page-size: 20
+    max-page-size: 200
+    in-clause-chunk-size: 500
+    raw-punch-list-limit: 1000
+    unmapped-punch-batch-limit: 5000
+    workflow-list-limit: 500
+    history-list-limit: 100
+    notification-error-max-length: 500
+  dashboard:
+    attendance-history-days: 14
+    upcoming-items: 6
+    trend-days: 14
+    analytics-default-range-days: 30
+    celebrations-days-ahead: 30
+    tenure-bucket-years: [1, 3, 5, 10]
+  notifications:
+    email:
+      # LOG writes emails to the application log; SMTP delivers them through any SMTP relay
+      # (Amazon SES, SendGrid, Microsoft 365, Postfix, ...).
+      provider: ${HRM_EMAIL_PROVIDER:LOG}
+      from-address: ${HRM_EMAIL_FROM:no-reply@hrm.local}
+      from-name: ${HRM_EMAIL_FROM_NAME:HRM Platform}
+      reply-to: ${HRM_EMAIL_REPLY_TO:}
+      subject-prefix: "[HRM] "
+      app-base-url: ${HRM_APP_BASE_URL}
+      max-attempts: 3
+      retry-backoff: PT2S
+      smtp:
+        host: ${HRM_SMTP_HOST:}
+        port: ${HRM_SMTP_PORT:587}
+        username: ${HRM_SMTP_USERNAME:}
+        password: ${HRM_SMTP_PASSWORD:}
+        auth: ${HRM_SMTP_AUTH:true}
+        start-tls: ${HRM_SMTP_STARTTLS:true}
+        connect-timeout: PT10S
+        read-timeout: PT20S
+  # Defaults copied into each new tenant. Companies change their own copies afterwards.
+  provisioning:
+    default-time-zone: ${HRM_DEFAULT_TIME_ZONE:Asia/Kolkata}
+    default-country: ${HRM_DEFAULT_COUNTRY:India}
+    states:
+      - { code: HR, name: Haryana }
+      - { code: UP, name: Uttar Pradesh }
+      - { code: MH, name: Maharashtra }
+      - { code: KA, name: Karnataka }
+      - { code: TN, name: Tamil Nadu }
+    weekly-off-days: [SUNDAY]
+    company-settings:
+      monthly-late-arrival-limit: 3
+      late-escalation: NotifyManager
+      duplicate-punch-window-seconds: 120
+      attendance-auto-sync-interval-minutes: 15
+      enable-email-notifications: true
+      enable-birthday-visibility: true
+      enable-work-anniversary-visibility: true
+      require-hr-approval-for-leave: false
+      require-hr-approval-for-regularization: true
+      max-optional-holidays-per-year: 2
+    # Initial payroll rules (PND-016). Deductions such as provident fund or tax are salary components
+    # each company configures; none is built into the engine.
+    payroll:
+      currency-code: ${HRM_DEFAULT_CURRENCY:INR}
+      pay-day-basis: CalendarDays
+      fixed-days-per-month: 30
+      half-day-lop-fraction: 0.5
+      exception-days-payable: false
+      unrecorded-days-payable: false
+    # Threshold overrides are left empty so each shift's own hours apply.
+    default-shift-policy:
+      name: Standard Attendance Policy
+      early-punch-window-minutes: 240
+      max-shift-span-hours: 16
+      early-departure-grace-minutes: 0
+      short-day-status: HalfDay
+      deduct-configured-break-if-no-break-punch: true
+      allow-multiple-breaks: true
+      punches-override-non-working-day: true
+      overtime-threshold-hours: 9
+    default-shift:
+      code: GEN
+      name: General Shift
+      start-time: "09:00"
+      end-time: "18:00"
+      grace-period-minutes: 10
+      break-duration-minutes: 60
+      expected-working-hours: 8
+      min-hours-full-day: 8
+      min-hours-half-day: 4
+      min-hours-absent-threshold: 2
+    leave-types:
+      - { code: CL, name: Casual Leave, paid: true, requires-document: false, annual-entitlement: 12, max-carry-forward: 0, accrual-frequency: Monthly, allow-half-day: true, min-notice-days: 0 }
+      - { code: SL, name: Sick Leave, paid: true, requires-document: false, annual-entitlement: 12, max-carry-forward: 0, accrual-frequency: Annual, allow-half-day: true, min-notice-days: 0 }
+      - { code: EL, name: Earned Leave, paid: true, requires-document: false, annual-entitlement: 15, max-carry-forward: 30, accrual-frequency: Monthly, allow-half-day: false, min-notice-days: 7 }
+      - { code: PL, name: Privilege Leave, paid: true, requires-document: false, annual-entitlement: 0, max-carry-forward: 0, accrual-frequency: Annual, allow-half-day: false, min-notice-days: 7 }
+      - { code: ML, name: Maternity Leave, paid: true, requires-document: true, annual-entitlement: 182, max-carry-forward: 0, accrual-frequency: Annual, allow-half-day: false, min-notice-days: 0 }
+      - { code: PTL, name: Paternity Leave, paid: true, requires-document: true, annual-entitlement: 5, max-carry-forward: 0, accrual-frequency: Annual, allow-half-day: false, min-notice-days: 0 }
+      - { code: UL, name: Unpaid Leave, paid: false, requires-document: false, annual-entitlement: 0, max-carry-forward: 0, accrual-frequency: Annual, allow-half-day: true, min-notice-days: 0 }
+      - { code: CO, name: Compensatory Off, paid: true, requires-document: false, annual-entitlement: 0, max-carry-forward: 0, accrual-frequency: Annual, allow-half-day: true, min-notice-days: 0 }
+  leave:
+    enable-scheduled-accrual: true
+    # Daily; accrual is idempotent per period, so a missed day is caught up on the next run.
+    accrual-cron: "0 30 0 * * *"
+  # HR assistant (PND-017). NONE = knowledge-article search only; OPENAI_COMPATIBLE = generative answers
+  # through any chat-completions endpoint (Azure OpenAI, Bedrock gateway, vLLM, Ollama on loopback, ...).
+  assistant:
+    provider: ${HRM_AI_PROVIDER:NONE}
+    base-url: ${HRM_AI_BASE_URL:}
+    model: ${HRM_AI_MODEL:}
+    api-key: ${HRM_AI_API_KEY:}
+    timeout: PT30S
+    max-output-tokens: 600
+    max-question-length: 1000
+    max-context-articles: 3
+    max-articles-scanned: 500
+    history-limit: 20
+    include-personal-context: ${HRM_AI_INCLUDE_PERSONAL_CONTEXT:false}
+  # First Super Admin, created only when none exists (production bootstrap). Change the password at first login.
+  bootstrap:
+    admin-email: ${HRM_BOOTSTRAP_ADMIN_EMAIL:}
+    admin-password: ${HRM_BOOTSTRAP_ADMIN_PASSWORD:}
+    admin-full-name: ${HRM_BOOTSTRAP_ADMIN_NAME:Platform Super Admin}

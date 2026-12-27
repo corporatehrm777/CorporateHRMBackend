@@ -1,0 +1,1 @@
+-- Version reserved for migration parity. No schema change is required on PostgreSQL.

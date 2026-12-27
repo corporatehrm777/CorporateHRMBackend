@@ -1,0 +1,28 @@
+# PostgreSQL profile: the production database (PND-014, Hostinger VM; see deploy/hostinger-vm).
+# On the VM the database listens on localhost only: jdbc:postgresql://127.0.0.1:5432/hrm (no TLS over
+# loopback). For a managed PostgreSQL such as Supabase use its JDBC URL with sslmode=require.
+# Keep the database password on the server only (HRM_DB_PASSWORD in /etc/hrm/hrm-api.env).
+spring:
+  datasource:
+    url: ${HRM_DB_URL}
+    username: ${HRM_DB_USERNAME}
+    password: ${HRM_DB_PASSWORD}
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      schema: hrm
+      maximum-pool-size: ${HRM_DB_POOL_SIZE:10}
+      minimum-idle: ${HRM_DB_MIN_IDLE:2}
+      connection-timeout: ${HRM_DB_CONNECTION_TIMEOUT_MS:10000}
+      validation-timeout: ${HRM_DB_VALIDATION_TIMEOUT_MS:5000}
+      connection-init-sql: SET statement_timeout TO ${HRM_DB_STATEMENT_TIMEOUT_MS:15000}
+  flyway:
+    default-schema: hrm
+    schemas: hrm
+    create-schemas: true
+    # Set HRM_DB_BASELINE_ON_MIGRATE=true only after installing db/postgresql/schema.sql manually.
+    baseline-on-migrate: ${HRM_DB_BASELINE_ON_MIGRATE:false}
+    baseline-version: ${HRM_DB_BASELINE_VERSION:10}
+  jpa:
+    properties:
+      hibernate:
+        default_schema: hrm
